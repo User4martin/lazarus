@@ -38,12 +38,15 @@ type
 
   TTestCTStdCodetools = class(TCustomTestCTStdCodetools)
   private
+    function GetCodeFor(ASource: string): TCodeBuffer;
+    function GetCodeInfo(ACode: TCodeBuffer; XY: TPoint): string;
     procedure DoTestAddUnitWarn(Title: string; Src, Expected: array of string;
       WarnID, Comment: string; TurnOn: boolean);
     procedure DoTestAddUnitToMainUses(NewUnitName, NewUnitInFilename,
       UsesSrc, ExpectedUsesSrc: string; const Flags: TAddUsesFlags);
   published
     procedure TestCTStdFindBlockStart;
+    procedure TestCTStdFindBlockCounterPart;
     procedure TestCTUses_AddUses_Start;
     procedure TestCTUses_AddUses_Append;
     procedure TestCTUses_AddUses_AppendKeepSpaces;
@@ -254,6 +257,23 @@ begin
   end;
 end;
 
+function TTestCTStdCodetools.GetCodeFor(ASource: string): TCodeBuffer;
+const
+  Cnt: integer = 0;
+begin
+  inc(Cnt);
+  Result:=CodeToolBoss.CreateFile(DefUnitName+'_TempUnit_'+IntToStr(Cnt)+'.pas');
+  Result.Source := ASource;
+end;
+
+function TTestCTStdCodetools.GetCodeInfo(ACode: TCodeBuffer; XY: TPoint): string;
+var
+  Line: String;
+begin
+  Line:=ACode.GetLine(XY.Y-1);
+  Result:=dbgs(XY)+': '+copy(Line,1,XY.X-1)+'|'+copy(Line,XY.X,length(Line));
+end;
+
 procedure TTestCTStdCodetools.DoTestAddUnitWarn(Title: string; Src,
   Expected: array of string; WarnID, Comment: string; TurnOn: boolean);
 var
@@ -364,13 +384,60 @@ var
   end;
 
 begin
-  Code:=CodeToolBoss.CreateFile(DefUnitName+'.pas');
-  Code.Source:=GetSource();
+  Code := GetCodeFor(GetSource);
 
   Test('begin,try,finally,end|end','begin1','begin1end');
   Test('begin,try,finally,|end,end','try1finally','try1end');
   Test('begin,try,finally,|end,end','try1','try1finally');
   Code.IsDeleted:=true;
+end;
+
+procedure TTestCTStdCodetools.TestCTStdFindBlockCounterPart;
+
+  procedure Test(ATitle, aSource, TestMarker, ExpMarker: string; IncCloseToken: boolean; Offs: integer = 0; ExpOffs: integer = 0);
+  var
+    Code: TCodeBuffer;
+    ExpPos: TPoint;
+    TestPos: TPoint;
+    NewCode: TCodeBuffer;
+    NewX: integer;
+    NewY: integer;
+    NewTopline: integer;
+  begin
+    Code := GetCodeFor(aSource);
+    if not GetCTMarker(Code,ExpMarker,ExpPos) then AssertTrue('Found Exp marker', False);
+    if not GetCTMarker(Code,TestMarker,TestPos) then AssertTrue('Found Test marker', False);
+    ExpPos.x := ExpPos.X + ExpOffs;
+    TestPos.x := TestPos.X + Offs;
+    //debugln(['TTestCTStdCodetools.TestCTStdFindBlockStart ExpPos=',GetInfo(ExpPos),' TestPos=',GetInfo(TestPos)]);
+    if not CodeToolBoss.FindBlockCounterPart(Code,TestPos.X,TestPos.Y,NewCode,NewX,NewY,NewTopline, IncCloseToken)
+    then
+      AssertEquals(aTitle+': '+CodeToolBoss.ErrorMessage,true,false)
+    else
+      AssertEquals(aTitle,GetCodeInfo(Code, ExpPos),GetCodeInfo(Code, Point(NewX,NewY)));
+    Code.IsDeleted := True;
+  end;
+
+var
+  s: string;
+begin
+  s := 'program foo;'             + LineEnding +
+       'begin {1}     //'                + LineEnding +
+       '  if a then {2a} begin {2b} '   + LineEnding +
+       '  {3};'                   + LineEnding +
+       '  {4a} end ; {4b} ;  //'          + LineEnding +
+       '  {5a} try {5b} //'             + LineEnding +
+       '  {6a} except {6b} //'          + LineEnding +
+       '  {7a} end {7b} ; //'          + LineEnding +
+       '{8a} end . {8b} '                + LineEnding;
+
+  Test('', s, '{1}', '{8a}', False, -4, +1); // at "begin" => before "end"
+  //Test('', s, '{1}', '{8b}', True,  -4, -7); // at "begin" => after "end"
+  Test('', s, '{1}', '{8b}', True,  -4, -6); // at "begin" => before "."
+
+  Test('', s, '{5a}', '{6a}', False, 2, +1); // at "try" => before "end"
+//  Test('', s, '{5a}', '{6b}', True, 2, -5); // at "try" => after "end"
+
 end;
 
 procedure TTestCTStdCodetools.TestCTUses_AddUses_Start;
