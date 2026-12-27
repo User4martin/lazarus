@@ -10805,7 +10805,7 @@ begin
   case Message.Msg of
     LM_SIZE:
       begin
-        if not (tsWindowCreating in FOwner.FStates) then
+        if (not FOwner.AutoSizeDelayed) and not (tsWindowCreating in FOwner.FStates) then
           if (hoAutoResize in FOptions) and not (hsAutoSizing in FStates) then
           begin
             FColumns.AdjustAutoSize(InvalidColumn);
@@ -18019,8 +18019,10 @@ begin
   // Need to update scroll bars here. This will cause a recursion because of the change of the client area
   // when changing a scrollbar. Usually this is no problem since with the second level recursion no change of the
   // window size happens (the same values for the scrollbars are set, which shouldn't cause a window size change).
-  // Appearently, this applies not to all systems, however.
-  if HandleAllocated and ([tsSizing, tsWindowCreating] * FStates = []) and (ClientHeight > 0) then
+  // Apparently, this applies not to all systems, however.
+  if HandleAllocated and (not AutoSizeDelayed) and
+     ([tsSizing, tsWindowCreating] * FStates = []) and (ClientHeight > 0)
+  then
   try
     DoStateChange([tsSizing]);
     // This call will invalidate the entire non-client area which needs recalculation on resize.
